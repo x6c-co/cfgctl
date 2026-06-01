@@ -56,11 +56,14 @@ type PlatformSites struct {
 	Apex ApexSite    `json:"apex"`
 }
 
-// PopSite is the per-POP single-box site. It carries NO cert: the names
-// (<airport>.<suffix> and the box FQDN) resolve to one box, so Caddy uses
-// automatic HTTPS (TLS-ALPN-01) — see DESIGN.md §4.
+// PopSite is the per-POP single-box site (<airport>.<suffix>). When CertPath is
+// set it serves the centrally-issued, DISTRIBUTED *.<suffix> wildcard (e.g.
+// *.lg.a5t.dev) so no POP self-issues a cert; when empty it falls back to
+// automatic HTTPS (TLS-ALPN-01). See DESIGN.md §4.
 type PopSite struct {
-	Suffix string `json:"suffix"` // e.g. "lg.a5t.dev" -> <airport>.lg.a5t.dev
+	Suffix   string `json:"suffix"`    // e.g. "lg.a5t.dev" -> <airport>.lg.a5t.dev
+	CertPath string `json:"cert_path"` // distributed *.<suffix> wildcard; empty -> automatic HTTPS
+	KeyPath  string `json:"key_path"`
 }
 
 // AnycastSite is an anycast-bound site served with a static (knit) cert.

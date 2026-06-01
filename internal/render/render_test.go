@@ -24,7 +24,7 @@ func sampleValues() Values {
 		},
 		Wildcard: CertPair{CertPath: "/etc/caddy/wildcard.a5t.dev.crt", KeyPath: "/etc/caddy/wildcard.a5t.dev.key"},
 		Sites: PlatformSites{
-			Pop:  PopSite{Suffix: "lg.a5t.dev"},
+			Pop:  PopSite{Suffix: "lg.a5t.dev", CertPath: "/etc/caddy/wildcard.lg.a5t.dev.crt", KeyPath: "/etc/caddy/wildcard.lg.a5t.dev.key"},
 			LG:   AnycastSite{Hostname: "lg.a5t.dev", CertPath: "/etc/caddy/lg.a5t.dev.crt", KeyPath: "/etc/caddy/lg.a5t.dev.key"},
 			Apex: ApexSite{Hostname: "a5t.dev", Origin: "origin.a5t.dev", OriginAddr: "23.165.136.141", CertPath: "/etc/caddy/a5t.dev.crt", KeyPath: "/etc/caddy/a5t.dev.key"},
 		},
@@ -74,7 +74,8 @@ func TestRenderValidatesAndContainsKeyDirectives(t *testing.T) {
 	}
 	for _, want := range []string{
 		"\tmetrics\n",
-		"ewr.lg.a5t.dev, r2.ewr.us.v.a5t.dev {",
+		"ewr.lg.a5t.dev {",
+		"tls /etc/caddy/wildcard.lg.a5t.dev.crt /etc/caddy/wildcard.lg.a5t.dev.key",
 		"X-Served-By \"ewr\"",
 		"tls /etc/caddy/wildcard.a5t.dev.crt /etc/caddy/wildcard.a5t.dev.key",
 		"reverse_proxy https://10.0.0.5:8443",
@@ -92,11 +93,13 @@ func TestRenderValidatesAndContainsKeyDirectives(t *testing.T) {
 			t.Errorf("rendered config missing %q\n---\n%s", want, out)
 		}
 	}
-	// per-POP block must NOT carry a tls directive (automatic HTTPS).
+	// per-POP block carries the distributed *.lg wildcard cert (no per-POP ACME).
+	// The "ewr.lg.a5t.dev {" want above already confirms the router FQDN is gone
+	// from the host line (the old "ewr.lg.a5t.dev, r2…" form would not match it).
 	popBlock := out[strings.Index(out, "ewr.lg.a5t.dev"):]
 	popBlock = popBlock[:strings.Index(popBlock, "}")]
-	if strings.Contains(popBlock, "tls ") {
-		t.Errorf("per-POP block must not have a tls directive:\n%s", popBlock)
+	if !strings.Contains(popBlock, "tls /etc/caddy/wildcard.lg.a5t.dev.crt") {
+		t.Errorf("per-POP block must carry the distributed wildcard tls cert:\n%s", popBlock)
 	}
 }
 
