@@ -1,0 +1,96 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+env:
+  # Pins for the integration job (match the fleet). The custom caddy binary
+  # carries the Coraza WAF module, so the WAF adapt test runs there.
+  RQLITE_VERSION: v10.2.0
+  CADDY_TAG: v2.11.3-a5t.1
+
+jobs:
+  test:
+    name: Unit test (race + coverage)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+          cache: true
+      - run: go test -race -coverprofile=coverage.out -covermode=atomic ./...
+
+  build:
+    name: Build (CGO_ENABLED=0)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Build
+        env:
+          CGO_ENABLED: "0"
+        run: go build -o cfgctl .
+
+  lint:
+    name: Lint
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+          cache: true
+      - uses: golangci/golangci-lint-action@v9
+        with:
+          version: v2.11.4
+
+  govulncheck:
+    name: govulncheck
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: govulncheck
+        run: |
+          go install golang.org/x/vuln/cmd/govulncheck@latest
+          govulncheck ./...
+
+  integration:
+    name: Integration (rqlite + custom caddy)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Fetch rqlited
+        run: |
+          curl -fsSL "https://github.com/rqlite/rqlite/releases/download/${RQLITE_VERSION}/rqlite-${RQLITE_VERSION}-linux-amd64.tar.gz" \
+            | tar xz --strip-components=1 -C /usr/local/bin rqlite-${RQLITE_VERSION}-linux-amd64/rqlited
+      - name: Fetch custom caddy (with Coraza, so the WAF adapt test runs)
+        run: |
+          curl -fsSL -o /usr/local/bin/caddy \
+            "https://github.com/x6c-co/caddy/releases/download/${CADDY_TAG}/caddy-linux-amd64"
+          chmod +x /usr/local/bin/caddy
+      - name: Render adapt tests (incl. WAF, against the Coraza-enabled binary)
+        env:
+          CADDY_BIN: /usr/local/bin/caddy
+        run: go test ./internal/render/ -run TestRender -v
+      - name: End-to-end (push -> rqlite -> agent -> /load)
+        env:
+          CFGCTL_IT_RQLITED: /usr/local/bin/rqlited
+          CADDY_BIN: /usr/local/bin/caddy
+        run: go test -tags integration -run TestE2E -v .

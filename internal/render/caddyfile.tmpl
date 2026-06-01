@@ -1,0 +1,126 @@
+{
+	metrics
+{{- if .Platform.Cache.Enabled }}
+	cache {
+		cache_name {{ .Platform.Cache.Name }}
+		mode {{ .Platform.Cache.Mode }}
+		ttl {{ .Platform.Cache.TTL }}
+{{- if .Platform.Cache.DefaultCacheControl }}
+		default_cache_control "{{ .Platform.Cache.DefaultCacheControl }}"
+{{- end }}
+{{- if eq .Platform.Cache.Backend "redis" }}
+		redis {
+			url {{ .Platform.Cache.RedisURL }}
+		}
+{{- end }}
+	}
+{{- end }}
+{{- if .AnyWAF }}
+	order coraza_waf first
+{{- end }}
+}
+
+# Per-POP single-box names — automatic HTTPS (these resolve to one box, so
+# TLS-ALPN-01 works; no static cert, no anycast challenge problem). See §4.
+{{ .Platform.PopAirport }}.{{ .Platform.Sites.Pop.Suffix }}, {{ .Platform.InventoryHostname }} {
+	log
+	header Content-Type "text/plain; charset=utf-8"
+	respond "a5t pop: {{ .Platform.PopAirport }} ({{ .Platform.InventoryHostname }})
+" 200
+}
+
+# Anycast looking-glass — bound to the anycast IP(s); static (knit) cert.
+{{ .Platform.Sites.LG.Hostname }} {
+	bind {{ .Platform.AnycastV6 }}{{ if .Platform.AnycastV4 }} {{ .Platform.AnycastV4 }}{{ end }}
+	tls {{ .Platform.Sites.LG.CertPath }} {{ .Platform.Sites.LG.KeyPath }}
+	log
+	header Content-Type "text/plain; charset=utf-8"
+	respond "a5t anycast — answered by {{ .Platform.PopAirport }} ({{ .Platform.InventoryHostname }})
+" 200
+}
+
+# Apex — anycast-fronted reverse proxy to the off-fleet origin. The `route`
+# directive order is load-bearing: X-Request-Id is `defer`red so it is never
+# baked into a cached entry (the stale-id fix from Caddyfile.j2).
+{{ .Platform.Sites.Apex.Hostname }} {
+	bind {{ .Platform.AnycastV6 }}{{ if .Platform.AnycastV4 }} {{ .Platform.AnycastV4 }}{{ end }}
+	tls {{ .Platform.Sites.Apex.CertPath }} {{ .Platform.Sites.Apex.KeyPath }}
+	log
+	route {
+		header X-Served-By "{{ .Platform.PopAirport }}"
+		header {
+			X-Request-Id "{http.request.uuid}"
+			defer
+		}
+		header -Server
+		header -Via
+{{- if .Platform.Cache.Enabled }}
+		cache
+{{- end }}
+		reverse_proxy https://{{ .Platform.Sites.Apex.OriginAddr }} {
+			header_up Host {{ .Platform.Sites.Apex.Origin }}
+			header_up X-Request-Id "{http.request.uuid}"
+			transport http {
+				tls_server_name {{ .Platform.Sites.Apex.Origin }}
+			}
+		}
+	}
+}
+{{- range .Sites }}
+
+# Tenant proxy site. Directives run in written order inside `route`: WAF first,
+# then cache, then proxy.
+{{ .HostLine }} {
+	tls {{ .CertPath }} {{ .KeyPath }}
+	log
+	route {
+{{- if .WAF.Enabled }}
+{{- if .WAF.ExcludePaths }}
+		@waf_protected not path {{ join .WAF.ExcludePaths " " }}
+		coraza_waf @waf_protected {
+{{- else }}
+		coraza_waf {
+{{- end }}
+			load_owasp_crs
+			directives `
+			Include @coraza.conf-recommended
+			Include @crs-setup.conf.example
+			Include @owasp_crs/*.conf
+			SecRuleEngine {{ if eq .WAF.Mode "on" }}On{{ else }}DetectionOnly{{ end }}
+			`
+		}
+{{- end }}
+{{- if .Cache.Enabled }}
+{{- if .Cache.Rules }}
+{{- range $i, $r := .Cache.Rules }}
+		@cache{{ $i }} path {{ $r.Path }}
+		cache @cache{{ $i }} {
+			ttl {{ $r.TTL }}
+		}
+{{- end }}
+{{- else }}
+		cache
+{{- end }}
+{{- end }}
+		reverse_proxy {{ .Upstream.Scheme }}://{{ .Upstream.Address }} {
+{{- if and (eq .Upstream.Scheme "https") (not .Upstream.VerifyUpstreamTLS) }}
+			transport http {
+				tls_insecure_skip_verify
+{{- if .Upstream.TLSServerName }}
+				tls_server_name {{ .Upstream.TLSServerName }}
+{{- end }}
+			}
+{{- else if .Upstream.TLSServerName }}
+			transport http {
+				tls_server_name {{ .Upstream.TLSServerName }}
+			}
+{{- end }}
+		}
+	}
+}
+{{- end }}
+
+# Prometheus metrics over the WireGuard mesh only.
+http://{{ .Platform.WGMeshV4 }}:{{ .Platform.MetricsPort }} {
+	metrics /metrics
+}

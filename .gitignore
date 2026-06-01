@@ -1,0 +1,10 @@
+# Built binaries (the binary name and its agent alias)
+/cfgctl
+/cfgctld
+
+# Test / coverage artifacts
+coverage.out
+*.test
+
+# Editor / OS cruft
+.DS_Store
