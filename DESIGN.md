@@ -32,11 +32,13 @@ everything follows from them:
    per-POP both leaks the provider token onto every POP and mints ~25 duplicate
    certs into rate limits. This is exactly why today's `lg`/`apex` certs are
    **issued once centrally by knit (DNS-01) and distributed** (see `Caddyfile.j2`
-   comments). cfgctl follows that pattern for **anycast** names. **Single-box**
-   per-POP names (`<airport>.lg.a5t.dev`, the box FQDN) resolve to one box, so they
-   keep **automatic HTTPS** (LE/TLS-ALPN-01 — the anycast problem doesn't apply).
-   cfgctl never sets an ACME CA/EAB and never handles cert bytes (§4), so rqlite
-   stays secret-free regardless.
+   comments). cfgctl follows that pattern for **all** names. The single-box per-POP
+   name (`<airport>.lg.a5t.dev`) resolves to one box, but rather than self-issue it
+   serves a knit-distributed `*.lg.a5t.dev` **wildcard** (`sites.pop.cert_path`) —
+   so no POP runs ACME at all (no rate limits, no per-POP issuance); it falls back
+   to automatic HTTPS only if that path is unset. (The box FQDN is no longer served
+   — it was a redundant second name on the same box.) cfgctl never sets an ACME
+   CA/EAB and never handles cert bytes (§4), so rqlite stays secret-free regardless.
 2. **rqlite is shared cluster state, snapshotted by Raft and replicated to every
    POP.** So cfgctl keeps it **secret-free** (preserves the SOPS posture): no
    ACME EAB, no DNS tokens, no cert material ever enters rqlite.
@@ -167,11 +169,12 @@ the `push` full-config `caddy adapt` gate (§3b).
 > **Global (`values_data`)** keeps: `anycast_v6/v4`, `metrics_port`, `cache`
 > backend defaults (`backend`,`name`,`mode`,`ttl`,`default_cache_control`,`redis_url`),
 > the wildcard cert path (`wildcard_cert`/`wildcard_key`), and the platform sites
-> `sites.{pop,lg,apex}` — minus all ACME fields. **`sites.pop` carries no cert
-> path** (review fold-in): the per-POP names are single-box (non-anycast), so they
-> use automatic HTTPS, not a static cert (§4) — `sites.pop` is just `{suffix}` (the
-> per-POP hostnames come from the region row). `sites.lg`/`sites.apex` keep their
-> anycast static-cert paths (+ apex origin).
+> `sites.{pop,lg,apex}` — minus all ACME fields. **`sites.pop` carries the
+> distributed `*.<suffix>` wildcard cert path** (`cert_path`/`key_path`) so the
+> single-box per-POP name serves a central wildcard instead of self-issuing (§4);
+> empty falls back to automatic HTTPS. `sites.pop` is otherwise just `{suffix}`
+> (the per-POP hostname comes from the region row). `sites.lg`/`sites.apex` keep
+> their anycast static-cert paths (+ apex origin).
 > **Region (`overrides_data`)**: `pop_airport`, `inventory_hostname`, `wg_mesh_v4`,
 > optional `cache.backend` override (e.g. `otter` on a non-amd64 POP).
 

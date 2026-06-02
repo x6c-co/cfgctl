@@ -157,6 +157,19 @@ func (v Values) validateGlobalFields() error {
 	if err := dnsField("sites.pop.suffix", v.Sites.Pop.Suffix); err != nil {
 		return err
 	}
+	// Per-POP cert is optional: empty -> automatic HTTPS; set -> the distributed
+	// *.<suffix> wildcard. Require both-or-neither and token-check when set.
+	if (v.Sites.Pop.CertPath != "") != (v.Sites.Pop.KeyPath != "") {
+		return fmt.Errorf("sites.pop requires both cert_path and key_path, or neither")
+	}
+	if v.Sites.Pop.CertPath != "" {
+		if err := token("sites.pop.cert_path", v.Sites.Pop.CertPath); err != nil {
+			return err
+		}
+		if err := token("sites.pop.key_path", v.Sites.Pop.KeyPath); err != nil {
+			return err
+		}
+	}
 	if err := dnsField("sites.lg.hostname", v.Sites.LG.Hostname); err != nil {
 		return err
 	}

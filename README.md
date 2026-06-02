@@ -22,8 +22,11 @@ proxied domain). A single `meta` version marker is bumped on any change; the
 agent polls only that.
 
 Because the fleet is **anycast**, certs are issued centrally by knit and
-referenced by path — cfgctl renders **no ACME** (single-box per-POP names use
-Caddy automatic HTTPS; anycast names use knit-distributed static/wildcard certs).
+referenced by path — cfgctl renders **no ACME**. Anycast names (`lg`, apex,
+tenants) use knit-distributed static/wildcard certs; the single-box per-POP name
+(`<airport>.<suffix>`) serves a knit-distributed `*.<suffix>` wildcard
+(`sites.pop.cert_path`) so no POP self-issues, falling back to Caddy automatic
+HTTPS only if that path is unset.
 
 ## Install / build
 

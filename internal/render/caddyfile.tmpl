@@ -20,9 +20,13 @@
 {{- end }}
 }
 
-# Per-POP single-box names — automatic HTTPS (these resolve to one box, so
-# TLS-ALPN-01 works; no static cert, no anycast challenge problem). See §4.
-{{ .Platform.PopAirport }}.{{ .Platform.Sites.Pop.Suffix }}, {{ .Platform.InventoryHostname }} {
+# Per-POP single-box name — serves the centrally-issued, DISTRIBUTED *.<suffix>
+# wildcard (sites.pop.cert_path) so no POP self-issues a cert. If that is unset,
+# falls back to automatic HTTPS (TLS-ALPN-01). See §4.
+{{ .Platform.PopAirport }}.{{ .Platform.Sites.Pop.Suffix }} {
+{{- if .Platform.Sites.Pop.CertPath }}
+	tls {{ .Platform.Sites.Pop.CertPath }} {{ .Platform.Sites.Pop.KeyPath }}
+{{- end }}
 	log
 	header Content-Type "text/plain; charset=utf-8"
 	respond "a5t pop: {{ .Platform.PopAirport }} ({{ .Platform.InventoryHostname }})
